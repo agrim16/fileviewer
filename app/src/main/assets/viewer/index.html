@@ -8,7 +8,7 @@ async function openFile(mime,b64){
  const v=document.getElementById('v');v.innerHTML='';
  if(mime.startsWith('image/')){v.innerHTML='<img style="width:100%" src="data:'+mime+';base64,'+b64+'">';return}
  const bin=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
- const pdf=await pdfjsLib.getDocument({data:bin}).promise;
+ const pdf=await pdfjsLib.getDocument({data:bin,cMapUrl:'cmaps/',cMapPacked:true,standardFontDataUrl:'standard_fonts/'}).promise;
  for(let i=1;i<=pdf.numPages;i++){
   const p=await pdf.getPage(i),vp=p.getViewport({scale:2});
   const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
