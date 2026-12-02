@@ -1,0 +1,18 @@
+<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
+<body style="margin:0;background:#222;color:#eee;font-family:sans-serif">
+<div id=v><p style="padding:20px">Open a file with this app.</p></div>
+<script src="pdf.min.js"></script>
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc='pdf.worker.min.js';
+async function openFile(mime,b64){
+ const v=document.getElementById('v');v.innerHTML='';
+ if(mime.startsWith('image/')){v.innerHTML='<img style="width:100%" src="data:'+mime+';base64,'+b64+'">';return}
+ const bin=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+ const pdf=await pdfjsLib.getDocument({data:bin}).promise;
+ for(let i=1;i<=pdf.numPages;i++){
+  const p=await pdf.getPage(i),vp=p.getViewport({scale:2});
+  const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+  c.style.cssText='width:100%;display:block;margin-bottom:6px';v.appendChild(c);
+  await p.render({canvasContext:c.getContext('2d'),viewport:vp}).promise}
+}
+</script>
