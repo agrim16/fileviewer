@@ -13,6 +13,15 @@
         <data android:scheme="file"/>
         <data android:mimeType="application/pdf"/>
         <data android:mimeType="image/*"/>
+        <data android:mimeType="audio/*"/>
+        <data android:mimeType="video/*"/>
+        <data android:mimeType="text/*"/>
+        <data android:mimeType="application/json"/>
+        <data android:mimeType="application/vnd.ms-excel"/>
+        <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>
+        <data android:mimeType="application/vnd.oasis.opendocument.spreadsheet"/>
+        <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document"/>
+        <data android:mimeType="application/octet-stream"/>
       </intent-filter>
     </activity>
   </application>

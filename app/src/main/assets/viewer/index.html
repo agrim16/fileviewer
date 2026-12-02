@@ -1,18 +1,87 @@
-<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
-<body style="margin:0;background:#222;color:#eee;font-family:sans-serif">
-<div id=v><p style="padding:20px">Open a file with this app.</p></div>
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#15171c;color:#e8e8ea;font-family:system-ui,sans-serif}
+#bar{display:none;position:sticky;top:0;z-index:5;background:#20232b;padding:10px 12px;align-items:center;gap:10px}
+#bar b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+button{background:#3b82f6;color:#fff;border:0;border-radius:14px;padding:14px 18px;font-size:16px}
+button.g{background:#2b2f39}
+h1{font-size:28px;margin:34px 18px 4px}
+.s{margin:0 18px 22px;color:#8b93a1}
+.row{display:flex;gap:10px;padding:0 18px 8px}.row button{flex:1;padding:22px 10px;font-size:17px}
+h2{font-size:13px;letter-spacing:.08em;color:#8b93a1;margin:26px 18px 6px;text-transform:uppercase}
+.item{padding:15px 18px;border-bottom:1px solid #262a33;display:flex;gap:12px;align-items:center}
+.item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tabs{display:flex;gap:8px;overflow-x:auto;padding:10px}
+#tabs button{padding:8px 14px;white-space:nowrap;font-size:14px}
+#grid{overflow:auto;padding:0 10px 20px}
+table{border-collapse:collapse;font-size:14px}
+td{border:1px solid #333845;padding:5px 9px;white-space:nowrap}
+#doc{background:#fff;color:#111;padding:18px;line-height:1.5}
+#doc table td{border-color:#bbb}
+pre{padding:14px;white-space:pre-wrap;word-break:break-word;margin:0;font-size:14px}
+</style>
+<div id=bar><button class=g onclick="goBack()">←</button><b id=t></b></div>
+<div id=home>
+  <h1>File Viewer</h1><p class=s>PDF, Excel, Word, images, audio, video, text</p>
+  <div class=row><button onclick="Android.pickFile()">Open file</button><button class=g onclick="Android.pickFolder()">Open folder</button></div>
+  <h2>Recent</h2><div id=rec></div>
+</div>
+<div id=fol style="display:none"></div>
+<div id=v style="display:none"></div>
 <script src="pdf.min.js"></script>
+<script src="xlsx.full.min.js"></script>
+<script src="mammoth.browser.min.js"></script>
 <script>
 pdfjsLib.GlobalWorkerOptions.workerSrc='pdf.worker.min.js';
-async function openFile(mime,b64){
- const v=document.getElementById('v');v.innerHTML='';
- if(mime.startsWith('image/')){v.innerHTML='<img style="width:100%" src="data:'+mime+';base64,'+b64+'">';return}
- const bin=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
- const pdf=await pdfjsLib.getDocument({data:bin,cMapUrl:'cmaps/',cMapPacked:true,standardFontDataUrl:'standard_fonts/'}).promise;
- for(let i=1;i<=pdf.numPages;i++){
-  const p=await pdf.getPage(i),vp=p.getViewport({scale:2});
+const $=id=>document.getElementById(id);
+let mode='home',prev='home',stack=[];
+function recents(){try{return JSON.parse(localStorage.r||'[]')}catch(e){return[]}}
+function addRecent(f){const r=recents().filter(x=>x.uri!==f.uri);r.unshift({name:f.name,uri:f.uri});localStorage.r=JSON.stringify(r.slice(0,20))}
+function item(label,fn){const d=document.createElement('div');d.className='item';const s=document.createElement('span');s.textContent=label;d.appendChild(s);d.onclick=fn;return d}
+function show(m){mode=m;$('home').style.display=m=='home'?'block':'none';$('fol').style.display=m=='folder'?'block':'none';$('v').style.display=m=='file'?'block':'none';$('bar').style.display=m=='home'?'none':'flex';if(m=='home'){$('rec').innerHTML='';const r=recents();if(!r.length)$('rec').innerHTML='<p class=s>Nothing yet</p>';r.forEach(x=>$('rec').appendChild(item('📄 '+x.name,()=>Android.openUri(x.uri))))}}
+function goBack(){
+ if(mode=='file'){$('v').innerHTML='';show(prev);return true}
+ if(mode=='folder'){if(stack.length>1){stack.pop();const s=stack[stack.length-1];Android.listDir(s.tree,s.id)}else show('home');return true}
+ return false}
+function showFolder(items,tree,id,root){
+ if(root)stack=[{tree,id}];
+ mode!='folder'&&show('folder');$('t').textContent='Folder';
+ items.sort((a,b)=>(b.dir-a.dir)||a.name.localeCompare(b.name));
+ const f=$('fol');f.innerHTML='';
+ if(!items.length)f.innerHTML='<p class=s style="margin-top:20px">Empty folder</p>';
+ items.forEach(x=>f.appendChild(item((x.dir?'📁 ':'📄 ')+x.name,()=>{
+  if(x.dir){stack.push({tree,id:x.id});Android.listDir(tree,x.id)}else Android.openUri(x.uri)})))}
+async function openFile(f){
+ if(mode!='file')prev=mode;
+ show('file');$('t').textContent=f.name;addRecent(f);
+ const v=$('v');v.innerHTML='<p class=s style="margin-top:20px">Loading…</p>';
+ const ext=(f.name.split('.').pop()||'').toLowerCase(),m=f.mime||'',url='/file/'+Date.now();
+ try{
+  if(ext=='pdf'||m=='application/pdf')await pdf(url);
+  else if(['xlsx','xls','xlsm','csv','tsv','ods'].includes(ext)||/spreadsheet|ms-excel/.test(m))await sheet(url);
+  else if(ext=='docx')await docx(url);
+  else if(m.startsWith('image/')||['png','jpg','jpeg','gif','webp','bmp','svg'].includes(ext))v.innerHTML='<img src="'+url+'" style="width:100%">';
+  else if(m.startsWith('video/')||['mp4','mkv','webm','mov','3gp'].includes(ext))v.innerHTML='<video src="'+url+'" controls autoplay playsinline style="width:100%;max-height:92vh;background:#000"></video>';
+  else if(m.startsWith('audio/')||['mp3','m4a','aac','wav','ogg','flac','opus'].includes(ext))v.innerHTML='<div style="padding:40px 18px"><audio src="'+url+'" controls autoplay style="width:100%"></audio></div>';
+  else{const t=await (await fetch(url)).text();v.innerHTML='<pre></pre>';v.firstChild.textContent=t}
+ }catch(e){v.innerHTML='<p class=s style="margin-top:20px">Could not open: '+e.message+'</p>'}}
+async function pdf(url){
+ const buf=await (await fetch(url)).arrayBuffer();
+ const d=await pdfjsLib.getDocument({data:new Uint8Array(buf),cMapUrl:'cmaps/',cMapPacked:true,standardFontDataUrl:'standard_fonts/'}).promise;
+ const v=$('v');v.innerHTML='';
+ for(let i=1;i<=d.numPages;i++){
+  const p=await d.getPage(i),vp=p.getViewport({scale:2});
   const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
   c.style.cssText='width:100%;display:block;margin-bottom:6px';v.appendChild(c);
-  await p.render({canvasContext:c.getContext('2d'),viewport:vp}).promise}
-}
+  await p.render({canvasContext:c.getContext('2d'),viewport:vp}).promise}}
+async function sheet(url){
+ const b=await (await fetch(url)).arrayBuffer(),wb=XLSX.read(b,{type:'array'});
+ $('v').innerHTML='<div id=tabs></div><div id=grid></div>';
+ const go=n=>{$('grid').innerHTML=XLSX.utils.sheet_to_html(wb.Sheets[n])};
+ wb.SheetNames.forEach(n=>{const t=document.createElement('button');t.className='g';t.textContent=n;t.onclick=()=>go(n);$('tabs').appendChild(t)});
+ go(wb.SheetNames[0])}
+async function docx(url){
+ const b=await (await fetch(url)).arrayBuffer(),r=await mammoth.convertToHtml({arrayBuffer:b});
+ $('v').innerHTML='<div id=doc>'+r.value+'</div>'}
 </script>
