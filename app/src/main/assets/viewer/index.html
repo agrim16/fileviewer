@@ -16,7 +16,7 @@ h2{font-size:13px;letter-spacing:.08em;color:#8b93a1;margin:26px 18px 6px;text-t
 #tabs button{padding:8px 14px;white-space:nowrap;font-size:14px}
 #grid{overflow:auto;padding:0 10px 20px}
 table{border-collapse:collapse;font-size:14px}
-td{border:1px solid #333845;padding:5px 9px;white-space:nowrap}
+td{border:1px solid #d9d9d9;padding:3px 7px;white-space:nowrap}#grid table{background:#fff;color:#000}
 #doc{background:#fff;color:#111;padding:18px;line-height:1.5}
 #doc table td{border-color:#bbb}
 pre{padding:14px;white-space:pre-wrap;word-break:break-word;margin:0;font-size:14px}
@@ -31,6 +31,7 @@ pre{padding:14px;white-space:pre-wrap;word-break:break-word;margin:0;font-size:1
 <div id=v style="display:none"></div>
 <script src="pdf.min.js"></script>
 <script src="xlsx.full.min.js"></script>
+<script src="exceljs.min.js"></script>
 <script src="mammoth.browser.min.js"></script>
 <script>
 pdfjsLib.GlobalWorkerOptions.workerSrc='pdf.worker.min.js';
@@ -59,7 +60,7 @@ async function openFile(f){
  const ext=(f.name.split('.').pop()||'').toLowerCase(),m=f.mime||'',url='/file/'+Date.now();
  try{
   if(ext=='pdf'||m=='application/pdf')await pdf(url);
-  else if(['xlsx','xls','xlsm','csv','tsv','ods'].includes(ext)||/spreadsheet|ms-excel/.test(m))await sheet(url);
+  else if(['xlsx','xls','xlsm','csv','tsv','ods'].includes(ext)||/spreadsheet|ms-excel/.test(m))await sheet(url,ext);
   else if(ext=='docx')await docx(url);
   else if(m.startsWith('image/')||['png','jpg','jpeg','gif','webp','bmp','svg'].includes(ext))v.innerHTML='<img src="'+url+'" style="width:100%">';
   else if(m.startsWith('video/')||['mp4','mkv','webm','mov','3gp'].includes(ext))v.innerHTML='<video src="'+url+'" controls autoplay playsinline style="width:100%;max-height:92vh;background:#000"></video>';
@@ -75,13 +76,53 @@ async function pdf(url){
   const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
   c.style.cssText='width:100%;display:block;margin-bottom:6px';v.appendChild(c);
   await p.render({canvasContext:c.getContext('2d'),viewport:vp}).promise}}
-async function sheet(url){
- const b=await (await fetch(url)).arrayBuffer(),wb=XLSX.read(b,{type:'array'});
+async function sheet(url,ext){
+ const b=await (await fetch(url)).arrayBuffer();
+ if(['xlsx','xlsm'].includes(ext)){try{return await xsheet(b)}catch(e){}}
+ const wb=XLSX.read(b,{type:'array'});
  $('v').innerHTML='<div id=tabs></div><div id=grid></div>';
  const go=n=>{$('grid').innerHTML=XLSX.utils.sheet_to_html(wb.Sheets[n])};
  wb.SheetNames.forEach(n=>{const t=document.createElement('button');t.className='g';t.textContent=n;t.onclick=()=>go(n);$('tabs').appendChild(t)});
  go(wb.SheetNames[0])}
+async function xsheet(b){
+ const wb=new ExcelJS.Workbook();await wb.xlsx.load(b);
+ $('v').innerHTML='<div id=tabs></div><div id=grid></div>';
+ wb.worksheets.forEach(ws=>{const t=document.createElement('button');t.className='g';t.textContent=ws.name;t.onclick=()=>xgo(ws);$('tabs').appendChild(t)});
+ xgo(wb.worksheets[0])}
+const TH=['FFFFFF','000000','E7E6E6','44546A','4472C4','ED7D31','A5A5A5','FFC000','5B9BD5','70AD47'];
+function tint(h,t){if(!t)return '#'+h;const n=[0,2,4].map(i=>parseInt(h.substr(i,2),16));return '#'+n.map(x=>Math.round(t<0?x*(1+t):x+(255-x)*t).toString(16).padStart(2,'0')).join('')}
+function col(c){if(!c)return null;if(c.argb)return '#'+c.argb.slice(-6);if(c.theme!=null)return tint(TH[c.theme]||'000000',c.tint||0);return null}
+function ref(a){const m=/([A-Z]+)(\d+)/.exec(a);let c=0;for(const ch of m[1])c=c*26+ch.charCodeAt(0)-64;return{r:+m[2],c}}
+function esc(s){return String(s==null?'':s).replace(/[&<>]/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[x]))}
+function xgo(ws){
+ const R=Math.min(ws.rowCount,2000),C=Math.min(ws.columnCount,60),mg={},skip={};
+ (ws.model.merges||[]).forEach(m=>{const [a,z]=m.split(':'),p=ref(a),q=ref(z);mg[p.r+','+p.c]={rs:q.r-p.r+1,cs:q.c-p.c+1};for(let r=p.r;r<=q.r;r++)for(let c=p.c;c<=q.c;c++)if(r!=p.r||c!=p.c)skip[r+','+c]=1});
+ let h='<table style="border-collapse:collapse;background:#fff;color:#000;table-layout:fixed"><colgroup>';
+ for(let c=1;c<=C;c++)h+='<col style="width:'+Math.round((ws.getColumn(c).width||8.43)*7+5)+'px">';
+ h+='</colgroup>';
+ for(let r=1;r<=R;r++){
+  const row=ws.getRow(r);h+='<tr'+(row.height?' style="height:'+Math.round(row.height*1.33)+'px"':'')+'>';
+  for(let c=1;c<=C;c++){
+   if(skip[r+','+c])continue;
+   const cell=row.getCell(c),m=mg[r+','+c],st=[],f=cell.fill,ft=cell.font||{},al=cell.alignment||{},bd=cell.border||{};
+   if(f&&f.type=='pattern'&&f.pattern=='solid'){const k=col(f.fgColor);if(k)st.push('background:'+k)}
+   if(ft.bold)st.push('font-weight:700');if(ft.italic)st.push('font-style:italic');if(ft.underline)st.push('text-decoration:underline');
+   const fc=col(ft.color);if(fc)st.push('color:'+fc);if(ft.size)st.push('font-size:'+Math.round(ft.size*1.33)+'px');
+   if(al.horizontal)st.push('text-align:'+(al.horizontal=='centerContinuous'?'center':al.horizontal));
+   if(al.vertical)st.push('vertical-align:'+al.vertical);
+   st.push('overflow:hidden;white-space:'+(al.wrapText?'normal':'nowrap'));
+   ['top','right','bottom','left'].forEach(s=>{if(bd[s]&&bd[s].style)st.push('border-'+s+':'+(/thick|medium/.test(bd[s].style)?2:1)+'px solid '+(col(bd[s].color)||'#000'))});
+   h+='<td'+(m?' rowspan='+m.rs+' colspan='+m.cs:'')+' style="'+st.join(';')+'">'+esc(cell.text)+'</td>'}
+  h+='</tr>'}
+ $('grid').innerHTML=h+'</table>'}
+function updateAvailable(n,url){
+ const d=document.createElement('div');d.className='item';
+ d.style.cssText='background:#1d4ed8;margin:12px 18px;border-radius:14px';
+ d.textContent='⬆ Update available (v'+n+') — tap to install';
+ d.onclick=()=>{d.textContent='Downloading…';Android.installUpdate(url)};
+ $('home').insertBefore(d,$('home').children[2])}
 async function docx(url){
  const b=await (await fetch(url)).arrayBuffer(),r=await mammoth.convertToHtml({arrayBuffer:b});
  $('v').innerHTML='<div id=doc>'+r.value+'</div>'}
+try{Android.checkUpdate()}catch(e){}
 </script>

@@ -13,6 +13,10 @@ import android.webkit.WebViewClient
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONArray
 import org.json.JSONObject
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import java.io.File
+import java.net.URL
 
 class MainActivity : Activity() {
   private lateinit var web: WebView
@@ -33,6 +37,37 @@ class MainActivity : Activity() {
       runOnUiThread { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 2) }
     }
     @JavascriptInterface fun openUri(u: String) { runOnUiThread { openDoc(Uri.parse(u)) } }
+    @JavascriptInterface fun checkUpdate() {
+      Thread {
+        try {
+          val j = JSONObject(URL("https://api.github.com/repos/agrim16/fileviewer/releases/latest").readText())
+          val tag = j.getString("tag_name").removePrefix("v").toInt()
+          @Suppress("DEPRECATION") val cur = packageManager.getPackageInfo(packageName, 0).versionCode
+          val url = j.getJSONArray("assets").getJSONObject(0).getString("browser_download_url")
+          if (tag > cur) runOnUiThread { web.evaluateJavascript("updateAvailable($tag,${JSONObject.quote(url)})", null) }
+        } catch (e: Exception) {}
+      }.start()
+    }
+    @JavascriptInterface fun installUpdate(u: String) {
+      Thread {
+        try {
+          val f = File(cacheDir, "update.apk")
+          URL(u).openStream().use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+          runOnUiThread {
+            if (!packageManager.canRequestPackageInstalls()) {
+              startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            } else {
+              val uri = FileProvider.getUriForFile(this@MainActivity, "com.fileviewer.app.fileprovider", f)
+              val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+              i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+              startActivity(i)
+            }
+          }
+        } catch (e: Exception) {
+          runOnUiThread { web.evaluateJavascript("alert('Update failed')", null) }
+        }
+      }.start()
+    }
     @JavascriptInterface fun listDir(tree: String, id: String) {
       runOnUiThread { listDirInternal(Uri.parse(tree), id, false) }
     }
