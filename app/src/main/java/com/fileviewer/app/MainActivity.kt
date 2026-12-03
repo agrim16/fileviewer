@@ -87,6 +87,9 @@ class MainActivity : Activity() {
     web = WebView(this)
     web.settings.javaScriptEnabled = true
     web.settings.domStorageEnabled = true
+    web.settings.setSupportZoom(true)
+    web.settings.builtInZoomControls = true
+    web.settings.displayZoomControls = false
     web.settings.mediaPlaybackRequiresUserGesture = false
     web.addJavascriptInterface(Bridge(), "Android")
     web.webViewClient = object : WebViewClient() {
