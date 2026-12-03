@@ -14,7 +14,7 @@ h2{font-size:13px;letter-spacing:.08em;color:#8b93a1;margin:26px 18px 6px;text-t
 .item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #tabs{display:flex;gap:8px;overflow-x:auto;padding:10px}
 #tabs button{padding:8px 14px;white-space:nowrap;font-size:14px}
-#grid{overflow:auto;padding:0 10px 20px}
+#grid{overflow:auto;padding:0 10px 20px;touch-action:pan-x pan-y}
 table{border-collapse:collapse;font-size:14px}
 td{border:1px solid #d9d9d9;padding:3px 7px;white-space:nowrap}#grid table{background:#fff;color:#000}
 #doc{background:#fff;color:#111;padding:18px;line-height:1.5}
@@ -86,13 +86,13 @@ async function sheet(url,ext){
  const b=await (await fetch(url)).arrayBuffer();
  if(['xlsx','xlsm'].includes(ext)){try{return await xsheet(b)}catch(e){}}
  const wb=XLSX.read(b,{type:'array'});
- $('v').innerHTML='<div id=tabs></div><div id=grid></div>';
- const go=n=>{$('grid').innerHTML=XLSX.utils.sheet_to_html(wb.Sheets[n])};
+ $('v').innerHTML='<div id=tabs><button class=g onclick="setZoom(zs-.2)">−</button><button class=g onclick="setZoom(zs+.2)">+</button></div><div id=grid></div>';
+ const go=n=>{$('grid').innerHTML=XLSX.utils.sheet_to_html(wb.Sheets[n]);setZoom(zs)};
  wb.SheetNames.forEach(n=>{const t=document.createElement('button');t.className='g';t.textContent=n;t.onclick=()=>go(n);$('tabs').appendChild(t)});
  go(wb.SheetNames[0])}
 async function xsheet(b){
  const wb=new ExcelJS.Workbook();await wb.xlsx.load(b);
- $('v').innerHTML='<div id=tabs></div><div id=grid></div>';
+ $('v').innerHTML='<div id=tabs><button class=g onclick="setZoom(zs-.2)">−</button><button class=g onclick="setZoom(zs+.2)">+</button></div><div id=grid></div>';
  wb.worksheets.forEach(ws=>{const t=document.createElement('button');t.className='g';t.textContent=ws.name;t.onclick=()=>xgo(ws);$('tabs').appendChild(t)});
  xgo(wb.worksheets[0])}
 const TH=['FFFFFF','000000','E7E6E6','44546A','4472C4','ED7D31','A5A5A5','FFC000','5B9BD5','70AD47'];
@@ -100,6 +100,65 @@ function tint(h,t){if(!t)return '#'+h;const n=[0,2,4].map(i=>parseInt(h.substr(i
 function col(c){if(!c)return null;if(c.argb)return '#'+c.argb.slice(-6);if(c.theme!=null)return tint(TH[c.theme]||'000000',c.tint||0);return null}
 function ref(a){const m=/([A-Z]+)(\d+)/.exec(a);let c=0;for(const ch of m[1])c=c*26+ch.charCodeAt(0)-64;return{r:+m[2],c}}
 function esc(s){return String(s==null?'':s).replace(/[&<>]/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[x]))}
+let zs=1;
+function setZoom(z){zs=Math.max(.3,Math.min(4,z));const t=document.querySelector('#grid table');if(t)t.style.zoom=zs}
+const MN=['January','February','March','April','May','June','July','August','September','October','November','December'],DN=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const isL=t=>/^(yyyy|yy|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|\[[hms]+\])$/i.test(t);
+function near(T,i,dir){for(let j=i+dir;j>=0&&j<T.length;j+=dir)if(isL(T[j]))return T[j].toLowerCase();return ''}
+function fmtDate(d,f){
+ if(isNaN(d))return '';
+ const Z=n=>String(n).padStart(2,'0');
+ if(!f||/^general$/i.test(f)){const t=d.getUTCHours()||d.getUTCMinutes()||d.getUTCSeconds();f=t?'yyyy-mm-dd hh:mm':'yyyy-mm-dd'}
+ f=f.split(';')[0].replace(/\[(?![hms])[^\]]*\]/gi,'');
+ const T=f.match(/"[^"]*"|\[[hms]+\]|yyyy|yy|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|AM\/PM|A\/P|\\.|./gi)||[];
+ const ap=/AM\/PM|A\/P/i.test(f),H=d.getUTCHours(),h12=ap?(H%12||12):H,mi=d.getUTCMinutes(),se=d.getUTCSeconds();
+ return T.map((t,i)=>{const k=t.toLowerCase();
+  if(k=='yyyy')return d.getUTCFullYear();
+  if(k=='yy')return Z(d.getUTCFullYear()%100);
+  if(k=='m'||k=='mm'){
+   if(/^(h|hh|\[h+\])$/.test(near(T,i,-1))||/^(s|ss)$/.test(near(T,i,1)))return k=='mm'?Z(mi):mi;
+   const n=d.getUTCMonth();return k=='mm'?Z(n+1):n+1}
+  if(k=='mmm')return MN[d.getUTCMonth()].slice(0,3);
+  if(k=='mmmm')return MN[d.getUTCMonth()];
+  if(k=='d')return d.getUTCDate();
+  if(k=='dd')return Z(d.getUTCDate());
+  if(k=='ddd')return DN[d.getUTCDay()].slice(0,3);
+  if(k=='dddd')return DN[d.getUTCDay()];
+  if(k=='h')return h12;
+  if(k=='hh')return Z(h12);
+  if(/^\[h+\]$/.test(k))return Math.floor((d.getTime()/864e5+25569)*24);
+  if(k=='ss')return Z(se);
+  if(k=='s')return se;
+  if(k=='am/pm')return H<12?'AM':'PM';
+  if(k=='a/p')return H<12?'A':'P';
+  if(t[0]=='"')return t.slice(1,-1);
+  if(t[0]=='\\')return t.slice(1);
+  return t}).join('')}
+function fmtNum(v,f){
+ f=(f||'General').split(';')[0].replace(/\[[^\]]*\]/g,'').replace(/_./g,'').replace(/\*./g,'');
+ if(/general/i.test(f))return String(v);
+ if(f.includes('%'))v*=100;
+ const m=/[0#?][0#?,]*(\.[0#?]+)?/.exec(f);
+ if(!m)return String(v);
+ const dec=m[1]?m[1].length-1:0;
+ if(/E[+-]/i.test(f))return v.toExponential(dec);
+ let r=Math.abs(v).toFixed(dec);
+ if(m[0].includes(',')){const [a,b]=r.split('.');r=a.replace(/\B(?=(\d{3})+(?!\d))/g,',')+(b?'.'+b:'')}
+ const pre=f.slice(0,m.index).replace(/["\\]/g,''),suf=f.slice(m.index+m[0].length).replace(/["\\]/g,'');
+ return (v<0?'-':'')+pre+r+suf}
+function disp(cell){
+ let v=cell.value;
+ if(v&&typeof v=='object'&&!(v instanceof Date)){
+  if(v.richText)return v.richText.map(x=>x.text).join('');
+  if('result' in v)v=v.result;
+  else if(v.text!=null)return String(v.text);
+  else if(v.error)return v.error;
+  if(v&&typeof v=='object'&&!(v instanceof Date))return v.error||cell.text}
+ if(v==null)return '';
+ if(v instanceof Date)return fmtDate(v,cell.numFmt);
+ if(typeof v=='number')return fmtNum(v,cell.numFmt);
+ if(typeof v=='boolean')return v?'TRUE':'FALSE';
+ return String(v)}
 function xgo(ws){
  const R=Math.min(ws.rowCount,2000),C=Math.min(ws.columnCount,60),mg={},skip={};
  (ws.model.merges||[]).forEach(m=>{const [a,z]=m.split(':'),p=ref(a),q=ref(z);mg[p.r+','+p.c]={rs:q.r-p.r+1,cs:q.c-p.c+1};for(let r=p.r;r<=q.r;r++)for(let c=p.c;c<=q.c;c++)if(r!=p.r||c!=p.c)skip[r+','+c]=1});
@@ -118,9 +177,9 @@ function xgo(ws){
    if(al.vertical)st.push('vertical-align:'+al.vertical);
    st.push('overflow:hidden;white-space:'+(al.wrapText?'normal':'nowrap'));
    ['top','right','bottom','left'].forEach(s=>{if(bd[s]&&bd[s].style)st.push('border-'+s+':'+(/thick|medium/.test(bd[s].style)?2:1)+'px solid '+(col(bd[s].color)||'#000'))});
-   h+='<td'+(m?' rowspan='+m.rs+' colspan='+m.cs:'')+' style="'+st.join(';')+'">'+esc(cell.text)+'</td>'}
+   h+='<td'+(m?' rowspan='+m.rs+' colspan='+m.cs:'')+' style="'+st.join(';')+'">'+esc(disp(cell))+'</td>'}
   h+='</tr>'}
- $('grid').innerHTML=h+'</table>'}
+ $('grid').innerHTML=h+'</table>';setZoom(zs)}
 function updateAvailable(n,url){
  const d=document.createElement('div');d.className='item';
  d.style.cssText='background:#1d4ed8;margin:12px 18px;border-radius:14px';
@@ -144,4 +203,8 @@ async function docx(url){
 try{Android.checkUpdate()}catch(e){}
 window.onerror=m=>{$('v').innerHTML='<p class=s style="margin-top:20px">Error: '+m+'</p>'};
 window.onunhandledrejection=e=>{$('v').innerHTML='<p class=s style="margin-top:20px">Error: '+(e.reason&&e.reason.message||e.reason)+'</p>'};
+(function(){let d0=0,z0=1;const v=$('v'),D=e=>Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+ v.addEventListener('touchstart',e=>{if(e.touches.length==2&&$('grid')){d0=D(e);z0=zs}},{passive:true});
+ v.addEventListener('touchmove',e=>{if(e.touches.length==2&&d0&&$('grid')){e.preventDefault();setZoom(z0*D(e)/d0)}},{passive:false});
+ v.addEventListener('touchend',()=>{d0=0},{passive:true})})();
 </script>
